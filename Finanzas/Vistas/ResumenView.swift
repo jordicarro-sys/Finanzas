@@ -89,6 +89,14 @@ struct ResumenView: View {
                     }
                 }
 
+                Section {
+                    NavigationLink {
+                        ComparativaView()
+                    } label: {
+                        Label("Comparativa entre meses", systemImage: "chart.bar.xaxis")
+                    }
+                }
+
                 Section("Dónde está el dinero") {
                     FilaImporte(titulo: "Cuenta principal", importe: principal,
                                 color: principal >= 0 ? .primary : .red, icono: "creditcard.fill")

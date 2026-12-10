@@ -6,6 +6,8 @@ struct AjustesView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var configs: [Config]
 
+    @AppStorage("usarFaceID") private var usarFaceID = true
+
     let saldoCalculado: Double
     @State private var saldoReal = ""
 
@@ -23,11 +25,21 @@ struct AjustesView: View {
                     Text("Pon lo que marca tu banco ahora mismo y la app corregirá la diferencia. Hazlo la primera vez para fijar el saldo de partida.")
                 }
 
+                Section {
+                    Toggle(isOn: $usarFaceID) {
+                        Label("Bloquear con Face ID", systemImage: "faceid")
+                    }
+                } header: {
+                    Text("Seguridad")
+                } footer: {
+                    Text("Pide Face ID (o el código del iPhone) al abrir la app y al volver a ella.")
+                }
+
                 Section("Acerca de") {
                     HStack {
                         Text("Finanzas JCB")
                         Spacer()
-                        Text("v1.0").foregroundStyle(.secondary)
+                        Text("v1.1").foregroundStyle(.secondary)
                     }
                     Text("Todos los datos se guardan solo en este iPhone.")
                         .font(.caption)

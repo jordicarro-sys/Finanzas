@@ -7,7 +7,6 @@ struct AhorroView: View {
     @Query private var movimientos: [MovimientoAhorro]
 
     @State private var nuevaCuenta = false
-    @State private var nombreCuenta = ""
 
     private var total: Double { cuentas.reduce(0) { $0 + $1.saldo } }
 
@@ -24,7 +23,7 @@ struct AhorroView: View {
                             CuentaAhorroDetalle(cuenta: c)
                         } label: {
                             FilaImporte(titulo: c.nombre,
-                                        subtitulo: "\(c.movimientos.count) movimientos",
+                                        subtitulo: c.nota.isEmpty ? "\(c.movimientos.count) movimientos" : c.nota,
                                         importe: c.saldo)
                         }
                     }
@@ -35,7 +34,7 @@ struct AhorroView: View {
                 } header: {
                     Text("Cuentas")
                 } footer: {
-                    Text("Entra en una cuenta para añadir aportaciones o retiradas.")
+                    Text("Entra en una cuenta para añadir movimientos o editar su nombre y comentario.")
                 }
             }
             .navigationTitle("Ahorro")
@@ -44,19 +43,7 @@ struct AhorroView: View {
                     Button { nuevaCuenta = true } label: { Image(systemName: "plus") }
                 }
             }
-            .alert("Nueva cuenta de ahorro", isPresented: $nuevaCuenta) {
-                TextField("Nombre", text: $nombreCuenta)
-                Button("Crear") {
-                    let n = nombreCuenta.trimmingCharacters(in: .whitespaces)
-                    if !n.isEmpty {
-                        let orden = (cuentas.map { $0.orden }.max() ?? 0) + 1
-                        context.insert(CuentaAhorro(nombre: n, orden: orden))
-                        try? context.save()
-                    }
-                    nombreCuenta = ""
-                }
-                Button("Cancelar", role: .cancel) { nombreCuenta = "" }
-            }
+            .sheet(isPresented: $nuevaCuenta) { CuentaForm(cuenta: nil) }
         }
     }
 }
@@ -65,7 +52,10 @@ struct CuentaAhorroDetalle: View {
     @Environment(\.modelContext) private var context
     let cuenta: CuentaAhorro
     @Query private var movimientosTodos: [MovimientoAhorro]
+
     @State private var nuevoMov = false
+    @State private var editarCuenta = false
+    @State private var editMov: MovimientoAhorro?
 
     private var ordenados: [MovimientoAhorro] {
         cuenta.movimientos.sorted { $0.fecha > $1.fecha }
@@ -75,31 +65,39 @@ struct CuentaAhorroDetalle: View {
         List {
             Section {
                 FilaImporte(titulo: "Saldo", importe: cuenta.saldo, color: .blue).bold()
+                if !cuenta.nota.isEmpty {
+                    Label(cuenta.nota, systemImage: "text.bubble")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
-            Section("Movimientos") {
+            Section("Movimientos · toca para editar") {
                 if ordenados.isEmpty {
                     Text("Sin movimientos. Pulsa + para añadir.").foregroundStyle(.secondary)
                 }
                 ForEach(ordenados) { m in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(m.importe >= 0 ? "Aportación" : "Retirada")
-                            Text([m.fecha.formatted(date: .abbreviated, time: .omitted), m.nota]
-                                    .filter { !$0.isEmpty }
-                                    .joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if !m.desdePrincipal {
-                                Text("No afecta a la cuenta principal")
-                                    .font(.caption2)
+                    Button { editMov = m } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(m.importe >= 0 ? "Aportación" : "Retirada")
+                                Text([m.fecha.formatted(date: .abbreviated, time: .omitted), m.nota]
+                                        .filter { !$0.isEmpty }
+                                        .joined(separator: " · "))
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
+                                if !m.desdePrincipal {
+                                    Text("No afecta a la cuenta principal")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
+                            Spacer()
+                            Text(m.importe.euros)
+                                .monospacedDigit()
+                                .foregroundStyle(m.importe >= 0 ? Color.green : Color.red)
                         }
-                        Spacer()
-                        Text(m.importe.euros)
-                            .monospacedDigit()
-                            .foregroundStyle(m.importe >= 0 ? Color.green : Color.red)
                     }
+                    .tint(Color.primary)
                 }
                 .onDelete { idx in
                     let lista = ordenados
@@ -110,11 +108,73 @@ struct CuentaAhorroDetalle: View {
         }
         .navigationTitle(cuenta.nombre)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { editarCuenta = true } label: { Image(systemName: "pencil") }
                 Button { nuevoMov = true } label: { Image(systemName: "plus") }
             }
         }
-        .sheet(isPresented: $nuevoMov) { MovimientoAhorroForm(cuenta: cuenta) }
+        .sheet(isPresented: $nuevoMov) { MovimientoAhorroForm(cuenta: cuenta, movimiento: nil) }
+        .sheet(item: $editMov) { m in MovimientoAhorroForm(cuenta: cuenta, movimiento: m) }
+        .sheet(isPresented: $editarCuenta) { CuentaForm(cuenta: cuenta) }
+    }
+}
+
+struct CuentaForm: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \CuentaAhorro.orden) private var cuentas: [CuentaAhorro]
+
+    let cuenta: CuentaAhorro?
+    @State private var nombre: String
+    @State private var nota: String
+
+    init(cuenta: CuentaAhorro?) {
+        self.cuenta = cuenta
+        _nombre = State(initialValue: cuenta?.nombre ?? "")
+        _nota = State(initialValue: cuenta?.nota ?? "")
+    }
+
+    private var nombreLimpio: String { nombre.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Nombre", text: $nombre)
+                }
+                Section {
+                    TextField("Comentario", text: $nota, axis: .vertical)
+                        .lineLimit(2...6)
+                } header: {
+                    Text("Comentario")
+                } footer: {
+                    Text("Por ejemplo: en qué banco está, si es un depósito, a qué tipo, para qué es…")
+                }
+            }
+            .navigationTitle(cuenta == nil ? "Nueva cuenta" : "Editar cuenta")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") { guardar() }.disabled(nombreLimpio.isEmpty)
+                }
+            }
+        }
+    }
+
+    private func guardar() {
+        let n = nota.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let c = cuenta {
+            c.nombre = nombreLimpio
+            c.nota = n
+        } else {
+            let orden = (cuentas.map { $0.orden }.max() ?? 0) + 1
+            context.insert(CuentaAhorro(nombre: nombreLimpio, orden: orden, nota: n))
+        }
+        try? context.save()
+        dismiss()
     }
 }
 
@@ -123,11 +183,22 @@ struct MovimientoAhorroForm: View {
     @Environment(\.dismiss) private var dismiss
 
     let cuenta: CuentaAhorro
-    @State private var esAporte = true
-    @State private var importe = ""
-    @State private var fecha = Date.now
-    @State private var nota = ""
-    @State private var desdePrincipal = true
+    let movimiento: MovimientoAhorro?
+    @State private var esAporte: Bool
+    @State private var importe: String
+    @State private var fecha: Date
+    @State private var nota: String
+    @State private var desdePrincipal: Bool
+
+    init(cuenta: CuentaAhorro, movimiento: MovimientoAhorro?) {
+        self.cuenta = cuenta
+        self.movimiento = movimiento
+        _esAporte = State(initialValue: (movimiento?.importe ?? 1) >= 0)
+        _importe = State(initialValue: movimiento.map { Num.texto(abs($0.importe)) } ?? "")
+        _fecha = State(initialValue: movimiento?.fecha ?? .now)
+        _nota = State(initialValue: movimiento?.nota ?? "")
+        _desdePrincipal = State(initialValue: movimiento?.desdePrincipal ?? true)
+    }
 
     var body: some View {
         NavigationStack {
@@ -150,7 +221,7 @@ struct MovimientoAhorroForm: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(cuenta.nombre)
+            .navigationTitle(movimiento == nil ? cuenta.nombre : "Editar movimiento")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -165,10 +236,17 @@ struct MovimientoAhorroForm: View {
 
     private func guardar() {
         guard let v = Num.parse(importe) else { return }
-        let m = MovimientoAhorro(fecha: fecha, importe: esAporte ? abs(v) : -abs(v),
-                                 nota: nota, desdePrincipal: desdePrincipal)
-        context.insert(m)
-        m.cuenta = cuenta
+        let firmado = esAporte ? abs(v) : -abs(v)
+        if let m = movimiento {
+            m.importe = firmado
+            m.fecha = fecha
+            m.nota = nota
+            m.desdePrincipal = desdePrincipal
+        } else {
+            let m = MovimientoAhorro(fecha: fecha, importe: firmado, nota: nota, desdePrincipal: desdePrincipal)
+            context.insert(m)
+            m.cuenta = cuenta
+        }
         try? context.save()
         dismiss()
     }

@@ -40,9 +40,41 @@ final class Ingreso {
 
 // MARK: - Gastos
 
-enum Categorias {
-    static let lista = ["Supermercado", "Combustible", "Coche", "Restaurantes", "Ocio",
-                        "Ropa", "Salud", "Hogar", "Educación", "Regalos", "Otros"]
+struct CategoriaBase {
+    let nombre: String
+    let icono: String
+    let color: String
+}
+
+enum CategoriasBase {
+    static let lista: [CategoriaBase] = [
+        CategoriaBase(nombre: "Supermercado", icono: "cart.fill", color: "verde"),
+        CategoriaBase(nombre: "Combustible", icono: "fuelpump.fill", color: "naranja"),
+        CategoriaBase(nombre: "Coche", icono: "car.fill", color: "azul"),
+        CategoriaBase(nombre: "Restaurantes", icono: "fork.knife", color: "rojo"),
+        CategoriaBase(nombre: "Ocio", icono: "gamecontroller.fill", color: "morado"),
+        CategoriaBase(nombre: "Ropa", icono: "tshirt.fill", color: "rosa"),
+        CategoriaBase(nombre: "Salud", icono: "cross.case.fill", color: "menta"),
+        CategoriaBase(nombre: "Hogar", icono: "house.fill", color: "marron"),
+        CategoriaBase(nombre: "Educación", icono: "graduationcap.fill", color: "indigo"),
+        CategoriaBase(nombre: "Regalos", icono: "gift.fill", color: "amarillo"),
+        CategoriaBase(nombre: "Otros", icono: "ellipsis.circle.fill", color: "gris")
+    ]
+}
+
+@Model
+final class Categoria {
+    var nombre: String
+    var icono: String
+    var color: String
+    var orden: Int = 0
+
+    init(nombre: String, icono: String, color: String, orden: Int = 0) {
+        self.nombre = nombre
+        self.icono = icono
+        self.color = color
+        self.orden = orden
+    }
 }
 
 @Model
@@ -82,7 +114,7 @@ final class PagoFijo {
 final class GastoVariable {
     var fecha: Date
     var concepto: String
-    var categoria: String
+    var categoria: String    // nombre de la Categoria
     var importe: Double
 
     init(fecha: Date, concepto: String, categoria: String, importe: Double) {
@@ -99,12 +131,14 @@ final class GastoVariable {
 final class CuentaAhorro {
     var nombre: String
     var orden: Int
+    var nota: String = ""
     @Relationship(deleteRule: .cascade, inverse: \MovimientoAhorro.cuenta)
     var movimientos: [MovimientoAhorro] = []
 
-    init(nombre: String, orden: Int) {
+    init(nombre: String, orden: Int, nota: String = "") {
         self.nombre = nombre
         self.orden = orden
+        self.nota = nota
     }
 
     var saldo: Double { movimientos.reduce(0) { $0 + $1.importe } }
@@ -115,7 +149,7 @@ final class MovimientoAhorro {
     var fecha: Date
     var importe: Double          // + aportación, - retirada
     var nota: String
-    var desdePrincipal: Bool     // si mueve dinero de/hacia la cuenta principal
+    var desdePrincipal: Bool
     var cuenta: CuentaAhorro?
 
     init(fecha: Date, importe: Double, nota: String, desdePrincipal: Bool) {
@@ -151,6 +185,8 @@ final class Activo {
     var tipo: String
     var precioActual: Double
     var precioActualizado: Date
+    var idCripto: String = ""        // id de CoinGecko (se averigua solo)
+    var precioAuto: Bool = true      // actualizar precio por internet
     @Relationship(deleteRule: .cascade, inverse: \Operacion.activo)
     var operaciones: [Operacion] = []
 
@@ -216,8 +252,6 @@ final class Operacion {
     }
 
     var total: Double { cantidad * precio + (esCompra ? comision : -comision) }
-
-    /// Efecto en la cuenta principal
     var efectoPrincipal: Double { esCompra ? -total : total }
 }
 

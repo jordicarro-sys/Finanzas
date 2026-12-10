@@ -6,6 +6,7 @@ struct GastosView: View {
     @Query(sort: \GastoFijo.diaCargo) private var fijos: [GastoFijo]
     @Query(sort: \GastoVariable.fecha, order: .reverse) private var variables: [GastoVariable]
     @Query private var pagos: [PagoFijo]
+    @Query(sort: \Categoria.nombre) private var categorias: [Categoria]
 
     @State private var mes = Mes.inicio(.now)
     @State private var seccion = 0
@@ -13,6 +14,8 @@ struct GastosView: View {
     @State private var editFijo: GastoFijo?
     @State private var nuevoVar = false
     @State private var editVar: GastoVariable?
+    @State private var pagoEditando: PagoFijo?
+    @State private var textoPago = ""
 
     private var clave: String { Mes.clave(mes) }
     private var fijosActivos: [GastoFijo] { fijos.filter { $0.activo } }
@@ -20,6 +23,10 @@ struct GastosView: View {
 
     private func pago(de g: GastoFijo) -> PagoFijo? {
         pagos.first { $0.mes == clave && $0.gasto?.persistentModelID == g.persistentModelID }
+    }
+
+    private func categoria(_ nombre: String) -> Categoria? {
+        categorias.first { $0.nombre == nombre }
     }
 
     var body: some View {
@@ -51,6 +58,22 @@ struct GastosView: View {
             .sheet(item: $editFijo) { g in GastoFijoForm(gasto: g) }
             .sheet(isPresented: $nuevoVar) { GastoVariableForm(gasto: nil, mes: mes) }
             .sheet(item: $editVar) { g in GastoVariableForm(gasto: g, mes: mes) }
+            .alert("Importe pagado",
+                   isPresented: Binding(get: { pagoEditando != nil },
+                                        set: { if !$0 { pagoEditando = nil } }),
+                   presenting: pagoEditando) { p in
+                TextField("Importe", text: $textoPago)
+                    .keyboardType(.decimalPad)
+                Button("Guardar") {
+                    if let v = Num.parse(textoPago) {
+                        p.importe = v
+                        try? context.save()
+                    }
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: { _ in
+                Text("Solo cambia lo pagado este mes, no el importe del gasto fijo.")
+            }
         }
     }
 
@@ -92,12 +115,19 @@ struct GastosView: View {
                 .onTapGesture { alternar(g) }
                 .swipeActions(edge: .trailing) {
                     Button("Editar") { editFijo = g }.tint(.blue)
+                    if let p {
+                        Button("Importe") {
+                            textoPago = Num.texto(p.importe)
+                            pagoEditando = p
+                        }
+                        .tint(.orange)
+                    }
                 }
             }
         } header: {
             Text("Toca para marcar como pagado")
         } footer: {
-            Text("Desliza a la izquierda para editar un gasto fijo.")
+            Text("Desliza a la izquierda para editar el gasto fijo o el importe pagado este mes.")
         }
 
         if !fijosInactivos.isEmpty {
@@ -139,14 +169,35 @@ struct GastosView: View {
         }
 
         if !porCategoria.isEmpty {
-            Section("Por categoría") {
+            Section("Por categoría · toca para ver detalle") {
                 ForEach(porCategoria, id: \.categoria) { c in
-                    VStack(alignment: .leading, spacing: 4) {
-                        FilaImporte(titulo: c.categoria, importe: c.total)
-                        ProgressView(value: total > 0 ? c.total / total : 0)
-                            .tint(.red)
+                    let cat = categoria(c.categoria)
+                    let color = Paleta.color(cat?.color ?? "gris")
+                    NavigationLink {
+                        CategoriaDetalle(nombre: c.categoria)
+                    } label: {
+                        HStack(spacing: 12) {
+                            IconoCirculo(icono: cat?.icono ?? "tag.fill", color: color)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(c.categoria)
+                                    Spacer()
+                                    Text(c.total.euros).monospacedDigit()
+                                }
+                                ProgressView(value: total > 0 ? c.total / total : 0)
+                                    .tint(color)
+                            }
+                        }
                     }
                 }
+            }
+        }
+
+        Section {
+            NavigationLink {
+                CategoriasView()
+            } label: {
+                Label("Categorías: consultar y editar", systemImage: "square.grid.2x2")
             }
         }
 
@@ -155,10 +206,15 @@ struct GastosView: View {
                 Text("Sin gastos variables este mes").foregroundStyle(.secondary)
             }
             ForEach(delMes) { g in
+                let cat = categoria(g.categoria)
                 Button { editVar = g } label: {
-                    FilaImporte(titulo: g.concepto.isEmpty ? g.categoria : g.concepto,
-                                subtitulo: "\(g.categoria) · \(g.fecha.formatted(date: .abbreviated, time: .omitted))",
-                                importe: g.importe)
+                    HStack(spacing: 12) {
+                        IconoCirculo(icono: cat?.icono ?? "tag.fill",
+                                     color: Paleta.color(cat?.color ?? "gris"))
+                        FilaImporte(titulo: g.concepto.isEmpty ? g.categoria : g.concepto,
+                                    subtitulo: "\(g.categoria) · \(g.fecha.formatted(date: .abbreviated, time: .omitted))",
+                                    importe: g.importe)
+                    }
                 }
                 .tint(Color.primary)
             }
@@ -257,30 +313,63 @@ struct GastoFijoForm: View {
 struct GastoVariableForm: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Categoria.nombre) private var categorias: [Categoria]
 
     let gasto: GastoVariable?
     @State private var concepto: String
     @State private var categoria: String
     @State private var importe: String
     @State private var fecha: Date
+    @State private var confirmarBorrar = false
 
     init(gasto: GastoVariable?, mes: Date) {
         self.gasto = gasto
         _concepto = State(initialValue: gasto?.concepto ?? "")
-        _categoria = State(initialValue: gasto?.categoria ?? Categorias.lista[0])
+        _categoria = State(initialValue: gasto?.categoria ?? "")
         _importe = State(initialValue: gasto.map { Num.texto($0.importe) } ?? "")
         _fecha = State(initialValue: gasto?.fecha ?? Mes.fechaPorDefecto(mes))
     }
 
+    private var valido: Bool { Num.parse(importe) != nil && !categoria.isEmpty }
+
     var body: some View {
         NavigationStack {
             Form {
-                CampoImporte(texto: $importe)
-                Picker("Categoría", selection: $categoria) {
-                    ForEach(Categorias.lista, id: \.self) { c in Text(c).tag(c) }
+                Section {
+                    CampoImporte(texto: $importe)
+                    TextField("Concepto (opcional)", text: $concepto)
+                    DatePicker("Fecha", selection: $fecha, displayedComponents: .date)
                 }
-                TextField("Concepto (opcional)", text: $concepto)
-                DatePicker("Fecha", selection: $fecha, displayedComponents: .date)
+
+                Section("Categoría") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 14) {
+                        ForEach(categorias) { c in
+                            let elegida = categoria == c.nombre
+                            VStack(spacing: 4) {
+                                IconoCirculo(icono: c.icono, color: Paleta.color(c.color), tam: 42)
+                                    .overlay(
+                                        Circle()
+                                            .stroke(Color.primary, lineWidth: elegida ? 3 : 0)
+                                            .padding(-4)
+                                    )
+                                Text(c.nombre)
+                                    .font(.caption2)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                            }
+                            .opacity(categoria.isEmpty || elegida ? 1 : 0.5)
+                            .contentShape(Rectangle())
+                            .onTapGesture { categoria = c.nombre }
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+
+                if gasto != nil {
+                    Section {
+                        Button("Eliminar gasto", role: .destructive) { confirmarBorrar = true }
+                    }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(gasto == nil ? "Nuevo gasto" : "Editar gasto")
@@ -290,7 +379,15 @@ struct GastoVariableForm: View {
                     Button("Cancelar") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Guardar") { guardar() }.disabled(Num.parse(importe) == nil)
+                    Button("Guardar") { guardar() }.disabled(!valido)
+                }
+            }
+            .confirmationDialog("¿Eliminar este gasto?", isPresented: $confirmarBorrar,
+                                titleVisibility: .visible) {
+                Button("Eliminar", role: .destructive) {
+                    if let g = gasto { context.delete(g) }
+                    try? context.save()
+                    dismiss()
                 }
             }
         }

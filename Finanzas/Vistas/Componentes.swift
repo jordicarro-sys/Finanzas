@@ -47,6 +47,54 @@ struct FilaImporte: View {
     }
 }
 
+struct IconoCirculo: View {
+    let icono: String
+    let color: Color
+    var tam: CGFloat = 30
+
+    var body: some View {
+        Image(systemName: icono)
+            .font(.system(size: tam * 0.48, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: tam, height: tam)
+            .background(color, in: Circle())
+    }
+}
+
+enum Paleta {
+    static let nombres = ["rojo", "naranja", "amarillo", "verde", "menta", "azul",
+                          "indigo", "morado", "rosa", "marron", "gris", "negro"]
+
+    static func color(_ n: String) -> Color {
+        switch n {
+        case "rojo": return .red
+        case "naranja": return .orange
+        case "amarillo": return .yellow
+        case "verde": return .green
+        case "menta": return .mint
+        case "azul": return .blue
+        case "indigo": return .indigo
+        case "morado": return .purple
+        case "rosa": return .pink
+        case "marron": return .brown
+        case "negro": return .black
+        default: return .gray
+        }
+    }
+
+    static let iconos = [
+        "cart.fill", "basket.fill", "bag.fill", "fork.knife", "cup.and.saucer.fill", "wineglass.fill",
+        "fuelpump.fill", "car.fill", "bus.fill", "tram.fill", "airplane", "bicycle",
+        "house.fill", "bolt.fill", "drop.fill", "flame.fill", "wifi", "phone.fill",
+        "tv.fill", "gamecontroller.fill", "film.fill", "music.note", "ticket.fill", "book.fill",
+        "graduationcap.fill", "pencil", "tshirt.fill", "scissors", "gift.fill", "heart.fill",
+        "cross.case.fill", "pills.fill", "stethoscope", "dumbbell.fill", "tennis.racket", "figure.pool.swim",
+        "pawprint.fill", "leaf.fill", "wrench.and.screwdriver.fill", "hammer.fill", "creditcard.fill", "banknote.fill",
+        "person.fill", "person.2.fill", "figure.and.child.holdinghands", "bed.double.fill", "sparkles", "tag.fill",
+        "doc.text.fill", "shield.fill", "umbrella.fill", "sun.max.fill", "cloud.fill", "ellipsis.circle.fill"
+    ]
+}
+
 struct CampoImporte: View {
     var titulo: String = "Importe"
     @Binding var texto: String
