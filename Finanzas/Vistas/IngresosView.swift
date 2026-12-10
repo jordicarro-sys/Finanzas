@@ -8,6 +8,7 @@ struct IngresosView: View {
     @State private var mes = Mes.inicio(.now)
     @State private var nuevo = false
     @State private var editando: Ingreso?
+    @State private var borrar: BorradoPendiente?
 
     private var delMes: [Ingreso] { ingresos.filter { Mes.mismoMes($0.fecha, mes) } }
     private var delMesAnterior: [Ingreso] {
@@ -47,8 +48,8 @@ struct IngresosView: View {
                     }
                     .onDelete { idx in
                         let lista = delMes
-                        for i in idx { context.delete(lista[i]) }
-                        try? context.save()
+                        borrar = BorradoPendiente(items: idx.map { lista[$0] },
+                                                  mensaje: "Se eliminará este ingreso.")
                     }
                 }
 
@@ -70,6 +71,7 @@ struct IngresosView: View {
             }
             .sheet(isPresented: $nuevo) { IngresoForm(ingreso: nil, mes: mes) }
             .sheet(item: $editando) { i in IngresoForm(ingreso: i, mes: mes) }
+            .confirmarBorrado($borrar, context: context)
         }
     }
 

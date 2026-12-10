@@ -7,6 +7,7 @@ struct AhorroView: View {
     @Query private var movimientos: [MovimientoAhorro]
 
     @State private var nuevaCuenta = false
+    @State private var borrar: BorradoPendiente?
 
     private var total: Double { cuentas.reduce(0) { $0 + $1.saldo } }
 
@@ -28,8 +29,9 @@ struct AhorroView: View {
                         }
                     }
                     .onDelete { idx in
-                        for i in idx { context.delete(cuentas[i]) }
-                        try? context.save()
+                        borrar = BorradoPendiente(
+                            items: idx.map { cuentas[$0] },
+                            mensaje: "Se borrará la cuenta con todos sus movimientos. El dinero que salió de la cuenta principal volverá a contar en ella.")
                     }
                 } header: {
                     Text("Cuentas")
@@ -44,6 +46,7 @@ struct AhorroView: View {
                 }
             }
             .sheet(isPresented: $nuevaCuenta) { CuentaForm(cuenta: nil) }
+            .confirmarBorrado($borrar, context: context)
         }
     }
 }
@@ -56,6 +59,7 @@ struct CuentaAhorroDetalle: View {
     @State private var nuevoMov = false
     @State private var editarCuenta = false
     @State private var editMov: MovimientoAhorro?
+    @State private var borrar: BorradoPendiente?
 
     private var ordenados: [MovimientoAhorro] {
         cuenta.movimientos.sorted { $0.fecha > $1.fecha }
@@ -101,8 +105,8 @@ struct CuentaAhorroDetalle: View {
                 }
                 .onDelete { idx in
                     let lista = ordenados
-                    for i in idx { context.delete(lista[i]) }
-                    try? context.save()
+                    borrar = BorradoPendiente(items: idx.map { lista[$0] },
+                                              mensaje: "Se eliminará este movimiento.")
                 }
             }
         }
@@ -116,6 +120,7 @@ struct CuentaAhorroDetalle: View {
         .sheet(isPresented: $nuevoMov) { MovimientoAhorroForm(cuenta: cuenta, movimiento: nil) }
         .sheet(item: $editMov) { m in MovimientoAhorroForm(cuenta: cuenta, movimiento: m) }
         .sheet(isPresented: $editarCuenta) { CuentaForm(cuenta: cuenta) }
+        .confirmarBorrado($borrar, context: context)
     }
 }
 

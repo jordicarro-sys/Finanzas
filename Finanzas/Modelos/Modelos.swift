@@ -116,12 +116,57 @@ final class GastoVariable {
     var concepto: String
     var categoria: String    // nombre de la Categoria
     var importe: Double
+    var evento: Evento? = nil
 
     init(fecha: Date, concepto: String, categoria: String, importe: Double) {
         self.fecha = fecha
         self.concepto = concepto
         self.categoria = categoria
         self.importe = importe
+    }
+}
+
+// MARK: - Viajes y eventos
+
+@Model
+final class Evento {
+    var nombre: String
+    var icono: String
+    var color: String
+    var fechaInicio: Date
+    var fechaFin: Date
+    var nota: String = ""
+    @Relationship(deleteRule: .nullify, inverse: \GastoVariable.evento)
+    var gastos: [GastoVariable] = []
+
+    init(nombre: String, icono: String, color: String, fechaInicio: Date, fechaFin: Date, nota: String = "") {
+        self.nombre = nombre
+        self.icono = icono
+        self.color = color
+        self.fechaInicio = fechaInicio
+        self.fechaFin = fechaFin
+        self.nota = nota
+    }
+
+    var total: Double { gastos.reduce(0) { $0 + $1.importe } }
+
+    var dias: Int {
+        let cal = Calendar.current
+        let d = cal.dateComponents([.day], from: cal.startOfDay(for: fechaInicio),
+                                   to: cal.startOfDay(for: fechaFin)).day ?? 0
+        return max(d + 1, 1)
+    }
+
+    /// ¿La fecha cae dentro del viaje? (días completos)
+    func incluye(_ fecha: Date) -> Bool {
+        let cal = Calendar.current
+        let ini = cal.startOfDay(for: fechaInicio)
+        let fin = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: fechaFin)) ?? fechaFin
+        return fecha >= ini && fecha < fin
+    }
+
+    var rango: String {
+        "\(fechaInicio.formatted(date: .abbreviated, time: .omitted)) – \(fechaFin.formatted(date: .abbreviated, time: .omitted))"
     }
 }
 
@@ -201,23 +246,7 @@ final class Activo {
     var tipoEnum: TipoActivo { TipoActivo(rawValue: tipo) ?? .accion }
 
     /// Cantidad y coste (método de coste medio)
-    var posicion: Posicion {
-        var cant = 0.0
-        var coste = 0.0
-        for op in operaciones.sorted(by: { $0.fecha < $1.fecha }) {
-            if op.esCompra {
-                cant += op.cantidad
-                coste += op.cantidad * op.precio + op.comision
-            } else if cant > 0 {
-                let prop = min(op.cantidad / cant, 1)
-                coste -= coste * prop
-                cant -= op.cantidad
-            } else {
-                cant -= op.cantidad
-            }
-        }
-        return Posicion(cantidad: max(cant, 0), coste: max(coste, 0))
-    }
+    var posicion: Posicion { Calculos.posicion(operaciones) }
 
     var cantidad: Double { posicion.cantidad }
     var invertido: Double { posicion.coste }

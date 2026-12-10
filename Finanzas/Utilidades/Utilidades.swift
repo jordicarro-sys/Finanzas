@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 extension Double {
     var euros: String {
@@ -29,6 +30,13 @@ enum Num {
     }
 }
 
+enum Texto {
+    /// Minúsculas y sin tildes, para buscar
+    static func norm(_ s: String) -> String {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES"))
+    }
+}
+
 enum Mes {
     static func clave(_ fecha: Date) -> String {
         let c = Calendar.current.dateComponents([.year, .month], from: fecha)
@@ -37,6 +45,11 @@ enum Mes {
 
     static func inicio(_ fecha: Date) -> Date {
         Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: fecha)) ?? fecha
+    }
+
+    /// Último instante del mes
+    static func fin(_ fecha: Date) -> Date {
+        sumar(1, a: inicio(fecha)).addingTimeInterval(-1)
     }
 
     static func sumar(_ meses: Int, a fecha: Date) -> Date {
@@ -61,18 +74,50 @@ enum Mes {
 }
 
 enum Calculos {
+    /// Saldo de la cuenta principal. Solo cuenta movimientos con fecha hasta `hasta` (por defecto, ahora).
     static func saldoPrincipal(saldoInicial: Double,
                                ingresos: [Ingreso],
                                pagos: [PagoFijo],
                                variables: [GastoVariable],
                                movimientos: [MovimientoAhorro],
-                               operaciones: [Operacion]) -> Double {
+                               operaciones: [Operacion],
+                               hasta: Date = .now) -> Double {
         var s = saldoInicial
-        s += ingresos.reduce(0) { $0 + $1.importe }
-        s -= pagos.reduce(0) { $0 + $1.importe }
-        s -= variables.reduce(0) { $0 + $1.importe }
-        s -= movimientos.filter { $0.desdePrincipal }.reduce(0) { $0 + $1.importe }
-        s += operaciones.filter { $0.desdePrincipal }.reduce(0) { $0 + $1.efectoPrincipal }
+        s += ingresos.filter { $0.fecha <= hasta }.reduce(0) { $0 + $1.importe }
+        s -= pagos.filter { $0.fechaPago <= hasta }.reduce(0) { $0 + $1.importe }
+        s -= variables.filter { $0.fecha <= hasta }.reduce(0) { $0 + $1.importe }
+        s -= movimientos.filter { $0.desdePrincipal && $0.fecha <= hasta }.reduce(0) { $0 + $1.importe }
+        s += operaciones.filter { $0.desdePrincipal && $0.fecha <= hasta }.reduce(0) { $0 + $1.efectoPrincipal }
         return s
+    }
+
+    static func ahorro(_ movimientos: [MovimientoAhorro], hasta: Date = .now) -> Double {
+        movimientos.filter { $0.fecha <= hasta }.reduce(0) { $0 + $1.importe }
+    }
+
+    /// Cantidad y coste por el método de coste medio
+    static func posicion(_ ops: [Operacion]) -> Posicion {
+        var cant = 0.0
+        var coste = 0.0
+        for op in ops.sorted(by: { $0.fecha < $1.fecha }) {
+            if op.esCompra {
+                cant += op.cantidad
+                coste += op.cantidad * op.precio + op.comision
+            } else if cant > 0 {
+                let prop = min(op.cantidad / cant, 1)
+                coste -= coste * prop
+                cant -= op.cantidad
+            } else {
+                cant -= op.cantidad
+            }
+        }
+        return Posicion(cantidad: max(cant, 0), coste: max(coste, 0))
+    }
+
+    /// Coste de lo invertido en una fecha (para la evolución histórica)
+    static func costeInversiones(_ ops: [Operacion], hasta: Date) -> Double {
+        let grupos = Dictionary(grouping: ops.filter { $0.fecha <= hasta },
+                                by: { $0.activo?.persistentModelID })
+        return grupos.values.reduce(0) { $0 + posicion($1).coste }
     }
 }

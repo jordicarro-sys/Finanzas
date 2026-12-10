@@ -10,6 +10,7 @@ struct InversionesView: View {
     @State private var actualizando = false
     @State private var errores: Set<String> = []
     @State private var ultima: Date?
+    @State private var borrar: BorradoPendiente?
 
     private var invertido: Double { activos.reduce(0) { $0 + $1.invertido } }
     private var valor: Double { activos.reduce(0) { $0 + $1.valorActual } }
@@ -52,8 +53,9 @@ struct InversionesView: View {
                                 }
                             }
                             .onDelete { idx in
-                                for i in idx { context.delete(lista[i]) }
-                                try? context.save()
+                                borrar = BorradoPendiente(
+                                    items: idx.map { lista[$0] },
+                                    mensaje: "Se borrará el activo con todas sus operaciones.")
                             }
                         }
                     }
@@ -85,6 +87,7 @@ struct InversionesView: View {
                 }
             }
             .sheet(isPresented: $nuevaOp) { OperacionForm(activoFijo: nil) }
+            .confirmarBorrado($borrar, context: context)
         }
     }
 
@@ -158,6 +161,7 @@ struct ActivoDetalle: View {
     @State private var editarPrecio = false
     @State private var precioTexto = ""
     @State private var error = false
+    @State private var borrar: BorradoPendiente?
 
     private var ops: [Operacion] { activo.operaciones.sorted { $0.fecha > $1.fecha } }
 
@@ -242,8 +246,8 @@ struct ActivoDetalle: View {
                 }
                 .onDelete { idx in
                     let lista = ops
-                    for i in idx { context.delete(lista[i]) }
-                    try? context.save()
+                    borrar = BorradoPendiente(items: idx.map { lista[$0] },
+                                              mensaje: "Se eliminará esta operación.")
                 }
             }
         }
@@ -259,6 +263,7 @@ struct ActivoDetalle: View {
         .sheet(isPresented: $nuevaOp) { OperacionForm(activoFijo: activo) }
         .sheet(item: $editOp) { op in OperacionForm(activoFijo: activo, operacion: op) }
         .sheet(isPresented: $editarActivo) { ActivoForm(activo: activo) }
+        .confirmarBorrado($borrar, context: context)
         .alert("Precio actual", isPresented: $editarPrecio) {
             TextField("Precio", text: $precioTexto)
                 .keyboardType(.decimalPad)
@@ -400,8 +405,21 @@ struct OperacionForm: View {
         return c * p + (esCompra ? com : -com)
     }
 
+    /// Cantidad que se puede vender (sin contar esta misma operación si se está editando)
+    private var disponible: Double {
+        guard let a = activoElegido else { return 0 }
+        let otras = a.operaciones.filter { $0.persistentModelID != operacion?.persistentModelID }
+        return Calculos.posicion(otras).cantidad
+    }
+
+    private var ventaExcesiva: Bool {
+        guard !esCompra, let c = Num.parse(cantidad) else { return false }
+        return c > disponible + 0.00000001
+    }
+
     private var valido: Bool {
         guard let c = Num.parse(cantidad), c > 0, Num.parse(precio) != nil else { return false }
+        if ventaExcesiva { return false }
         return activoElegido != nil || !nombre.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
@@ -439,6 +457,11 @@ struct OperacionForm: View {
                     }
                     .pickerStyle(.segmented)
                     CampoImporte(titulo: "Cantidad", texto: $cantidad, sufijo: "")
+                    if !esCompra {
+                        Text("Disponible: \(Num.texto(disponible))")
+                            .font(.caption)
+                            .foregroundStyle(ventaExcesiva ? Color.red : Color.secondary)
+                    }
                     CampoImporte(titulo: "Precio unidad", texto: $precio)
                     CampoImporte(titulo: "Comisión", texto: $comision)
                     DatePicker("Fecha", selection: $fecha, displayedComponents: .date)

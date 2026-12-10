@@ -14,6 +14,7 @@ struct FinanzasApp: App {
             PagoFijo.self,
             GastoVariable.self,
             Categoria.self,
+            Evento.self,
             CuentaAhorro.self,
             MovimientoAhorro.self,
             Activo.self,
@@ -58,9 +59,13 @@ struct ContentView: View {
             }
         }
         .onChange(of: fase) { _, nueva in
-            if nueva == .background && usarFaceID {
-                bloqueo.desbloqueado = false
-                volverABloquear = true
+            if nueva == .background {
+                try? context.save()
+                _ = try? CopiaICloud.copiar(context)
+                if usarFaceID {
+                    bloqueo.desbloqueado = false
+                    volverABloquear = true
+                }
             } else if nueva == .active && volverABloquear {
                 volverABloquear = false
                 bloqueo.autenticar()

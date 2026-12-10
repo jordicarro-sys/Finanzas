@@ -50,6 +50,26 @@ struct ResumenView: View {
         }
     }
 
+    /// Patrimonio al final de cada uno de los últimos 12 meses.
+    /// Meses pasados: inversiones a precio de compra. Mes actual: a precio actual.
+    private var evolucion: [PuntoMes] {
+        let hoy = Mes.inicio(.now)
+        let saldoIni = configs.first?.saldoInicial ?? 0
+        return (0..<12).reversed().map { i in
+            let m = Mes.sumar(-i, a: hoy)
+            if i == 0 {
+                return PuntoMes(mes: m, valor: patrimonio)
+            }
+            let fin = Mes.fin(m)
+            let p = Calculos.saldoPrincipal(saldoInicial: saldoIni, ingresos: ingresos, pagos: pagos,
+                                            variables: variables, movimientos: movimientos,
+                                            operaciones: operaciones, hasta: fin)
+            let a = Calculos.ahorro(movimientos, hasta: fin)
+            let inv = Calculos.costeInversiones(operaciones, hasta: fin)
+            return PuntoMes(mes: m, valor: p + a + inv)
+        }
+    }
+
     private var porciones: [Porcion] {
         [Porcion(nombre: "Cuenta principal", valor: principal),
          Porcion(nombre: "Ahorro", valor: ahorro),
@@ -90,10 +110,44 @@ struct ResumenView: View {
                 }
 
                 Section {
+                    Chart(evolucion) { p in
+                        AreaMark(x: .value("Mes", p.mes, unit: .month),
+                                 y: .value("Patrimonio", p.valor))
+                            .foregroundStyle(
+                                LinearGradient(colors: [Color.green.opacity(0.35), Color.green.opacity(0.02)],
+                                               startPoint: .top, endPoint: .bottom))
+                            .interpolationMethod(.monotone)
+                        LineMark(x: .value("Mes", p.mes, unit: .month),
+                                 y: .value("Patrimonio", p.valor))
+                            .foregroundStyle(Color.green)
+                            .interpolationMethod(.monotone)
+                            .symbol(.circle)
+                            .symbolSize(18)
+                    }
+                    .chartXAxis {
+                        AxisMarks(values: .stride(by: .month, count: 2)) { _ in
+                            AxisValueLabel(format: .dateTime.month(.abbreviated))
+                        }
+                    }
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .frame(height: 170)
+                    .padding(.vertical, 6)
+                } header: {
+                    Text("Evolución del patrimonio (12 meses)")
+                } footer: {
+                    Text("En meses anteriores, las inversiones se valoran a precio de compra.")
+                }
+
+                Section {
                     NavigationLink {
                         ComparativaView()
                     } label: {
                         Label("Comparativa entre meses", systemImage: "chart.bar.xaxis")
+                    }
+                    NavigationLink {
+                        BuscarView()
+                    } label: {
+                        Label("Buscar movimientos", systemImage: "magnifyingglass")
                     }
                 }
 

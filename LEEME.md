@@ -1,6 +1,6 @@
 # Finanzas JCB: app de iPhone
 
-App nativa (SwiftUI + SwiftData, iOS 17 o superior) — v1.1. Los datos se guardan **solo en el iPhone**.
+App nativa (SwiftUI + SwiftData, iOS 17 o superior) — v1.2. Los datos se guardan **solo en el iPhone**.
 
 Pestañas: **Resumen · Ingresos · Gastos (fijos/variables) · Ahorro · Inversiones**
 

@@ -16,6 +16,7 @@ struct GastosView: View {
     @State private var editVar: GastoVariable?
     @State private var pagoEditando: PagoFijo?
     @State private var textoPago = ""
+    @State private var borrar: BorradoPendiente?
 
     private var clave: String { Mes.clave(mes) }
     private var fijosActivos: [GastoFijo] { fijos.filter { $0.activo } }
@@ -48,12 +49,20 @@ struct GastosView: View {
             }
             .navigationTitle("Gastos")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        BuscarView()
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         if seccion == 0 { nuevoFijo = true } else { nuevoVar = true }
                     } label: { Image(systemName: "plus") }
                 }
             }
+            .confirmarBorrado($borrar, context: context)
             .sheet(isPresented: $nuevoFijo) { GastoFijoForm(gasto: nil) }
             .sheet(item: $editFijo) { g in GastoFijoForm(gasto: g) }
             .sheet(isPresented: $nuevoVar) { GastoVariableForm(gasto: nil, mes: mes) }
@@ -142,6 +151,12 @@ struct GastosView: View {
         }
     }
 
+    private func subtitulo(_ g: GastoVariable) -> String {
+        var t = "\(g.categoria) · \(g.fecha.formatted(date: .abbreviated, time: .omitted))"
+        if let e = g.evento { t += " · ✈︎ \(e.nombre)" }
+        return t
+    }
+
     private func alternar(_ g: GastoFijo) {
         if let p = pago(de: g) {
             context.delete(p)
@@ -199,6 +214,11 @@ struct GastosView: View {
             } label: {
                 Label("Categorías: consultar y editar", systemImage: "square.grid.2x2")
             }
+            NavigationLink {
+                EventosView()
+            } label: {
+                Label("Viajes y eventos", systemImage: "airplane")
+            }
         }
 
         Section("Movimientos") {
@@ -212,15 +232,15 @@ struct GastosView: View {
                         IconoCirculo(icono: cat?.icono ?? "tag.fill",
                                      color: Paleta.color(cat?.color ?? "gris"))
                         FilaImporte(titulo: g.concepto.isEmpty ? g.categoria : g.concepto,
-                                    subtitulo: "\(g.categoria) · \(g.fecha.formatted(date: .abbreviated, time: .omitted))",
+                                    subtitulo: subtitulo(g),
                                     importe: g.importe)
                     }
                 }
                 .tint(Color.primary)
             }
             .onDelete { idx in
-                for i in idx { context.delete(delMes[i]) }
-                try? context.save()
+                borrar = BorradoPendiente(items: idx.map { delMes[$0] },
+                                          mensaje: "Se eliminará este gasto.")
             }
         }
     }
@@ -314,20 +334,27 @@ struct GastoVariableForm: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Categoria.nombre) private var categorias: [Categoria]
+    @Query(sort: \Evento.fechaInicio, order: .reverse) private var eventos: [Evento]
 
     let gasto: GastoVariable?
+    let eventoInicial: Evento?
+    @State private var eventoSel: PersistentIdentifier?
     @State private var concepto: String
     @State private var categoria: String
     @State private var importe: String
     @State private var fecha: Date
     @State private var confirmarBorrar = false
 
-    init(gasto: GastoVariable?, mes: Date) {
+    init(gasto: GastoVariable?, mes: Date, evento: Evento? = nil) {
         self.gasto = gasto
+        self.eventoInicial = evento
         _concepto = State(initialValue: gasto?.concepto ?? "")
         _categoria = State(initialValue: gasto?.categoria ?? "")
         _importe = State(initialValue: gasto.map { Num.texto($0.importe) } ?? "")
-        _fecha = State(initialValue: gasto?.fecha ?? Mes.fechaPorDefecto(mes))
+        var f = Mes.fechaPorDefecto(mes)
+        if let evento, !evento.incluye(.now) { f = evento.fechaInicio }
+        _fecha = State(initialValue: gasto?.fecha ?? f)
+        _eventoSel = State(initialValue: gasto?.evento?.persistentModelID ?? evento?.persistentModelID)
     }
 
     private var valido: Bool { Num.parse(importe) != nil && !categoria.isEmpty }
@@ -365,6 +392,19 @@ struct GastoVariableForm: View {
                     .padding(.vertical, 6)
                 }
 
+                if !eventos.isEmpty {
+                    Section {
+                        Picker("Viaje / evento", selection: $eventoSel) {
+                            Text("Ninguno").tag(PersistentIdentifier?.none)
+                            ForEach(eventos) { e in
+                                Text(e.nombre).tag(PersistentIdentifier?.some(e.persistentModelID))
+                            }
+                        }
+                    } footer: {
+                        Text("El gasto cuenta igual en su categoría; además se suma al viaje.")
+                    }
+                }
+
                 if gasto != nil {
                     Section {
                         Button("Eliminar gasto", role: .destructive) { confirmarBorrar = true }
@@ -382,6 +422,12 @@ struct GastoVariableForm: View {
                     Button("Guardar") { guardar() }.disabled(!valido)
                 }
             }
+            .onAppear {
+                // Si hay un viaje en curso, los gastos nuevos se asignan a él
+                if gasto == nil && eventoSel == nil {
+                    eventoSel = eventos.first { $0.incluye(fecha) }?.persistentModelID
+                }
+            }
             .confirmationDialog("¿Eliminar este gasto?", isPresented: $confirmarBorrar,
                                 titleVisibility: .visible) {
                 Button("Eliminar", role: .destructive) {
@@ -395,13 +441,17 @@ struct GastoVariableForm: View {
 
     private func guardar() {
         guard let v = Num.parse(importe) else { return }
+        let ev = eventos.first { $0.persistentModelID == eventoSel }
         if let g = gasto {
             g.concepto = concepto
             g.categoria = categoria
             g.importe = v
             g.fecha = fecha
+            g.evento = ev
         } else {
-            context.insert(GastoVariable(fecha: fecha, concepto: concepto, categoria: categoria, importe: v))
+            let g = GastoVariable(fecha: fecha, concepto: concepto, categoria: categoria, importe: v)
+            context.insert(g)
+            g.evento = ev
         }
         try? context.save()
         dismiss()

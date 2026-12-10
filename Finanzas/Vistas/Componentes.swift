@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 struct SelectorMes: View {
     @Binding var mes: Date
@@ -111,5 +112,42 @@ struct CampoImporte: View {
                 Text(sufijo).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+// MARK: - Confirmación al borrar
+
+struct BorradoPendiente: Identifiable {
+    let id = UUID()
+    let items: [any PersistentModel]
+    let mensaje: String
+}
+
+struct ConfirmarBorrado: ViewModifier {
+    @Binding var pendiente: BorradoPendiente?
+    let context: ModelContext
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("¿Eliminar?",
+                                   isPresented: Binding(get: { pendiente != nil },
+                                                        set: { if !$0 { pendiente = nil } }),
+                                   titleVisibility: .visible,
+                                   presenting: pendiente) { p in
+            Button(p.items.count > 1 ? "Eliminar \(p.items.count) elementos" : "Eliminar",
+                   role: .destructive) {
+                for item in p.items {
+                    context.delete(item)
+                }
+                try? context.save()
+            }
+        } message: { p in
+            Text(p.mensaje)
+        }
+    }
+}
+
+extension View {
+    func confirmarBorrado(_ pendiente: Binding<BorradoPendiente?>, context: ModelContext) -> some View {
+        modifier(ConfirmarBorrado(pendiente: pendiente, context: context))
     }
 }
