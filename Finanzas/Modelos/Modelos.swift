@@ -1,0 +1,231 @@
+import Foundation
+import SwiftData
+
+// MARK: - Ingresos
+
+enum TipoIngreso: String, CaseIterable, Identifiable {
+    case nomina = "Nómina"
+    case pension = "Pensión"
+    case orfandad = "Pensión orfandad"
+    case extra = "Ingreso extra"
+
+    var id: String { rawValue }
+
+    var icono: String {
+        switch self {
+        case .nomina: return "briefcase.fill"
+        case .pension: return "building.columns.fill"
+        case .orfandad: return "person.2.fill"
+        case .extra: return "plus.circle.fill"
+        }
+    }
+}
+
+@Model
+final class Ingreso {
+    var fecha: Date
+    var tipo: String
+    var importe: Double
+    var nota: String
+
+    init(fecha: Date, tipo: TipoIngreso, importe: Double, nota: String) {
+        self.fecha = fecha
+        self.tipo = tipo.rawValue
+        self.importe = importe
+        self.nota = nota
+    }
+
+    var tipoEnum: TipoIngreso { TipoIngreso(rawValue: tipo) ?? .extra }
+}
+
+// MARK: - Gastos
+
+enum Categorias {
+    static let lista = ["Supermercado", "Combustible", "Coche", "Restaurantes", "Ocio",
+                        "Ropa", "Salud", "Hogar", "Educación", "Regalos", "Otros"]
+}
+
+@Model
+final class GastoFijo {
+    var nombre: String
+    var importe: Double
+    var diaCargo: Int
+    var activo: Bool
+    @Relationship(deleteRule: .nullify, inverse: \PagoFijo.gasto)
+    var pagos: [PagoFijo] = []
+
+    init(nombre: String, importe: Double, diaCargo: Int) {
+        self.nombre = nombre
+        self.importe = importe
+        self.diaCargo = diaCargo
+        self.activo = true
+    }
+}
+
+@Model
+final class PagoFijo {
+    var mes: String          // "2026-12"
+    var concepto: String
+    var importe: Double
+    var fechaPago: Date
+    var gasto: GastoFijo?
+
+    init(mes: String, concepto: String, importe: Double, fechaPago: Date) {
+        self.mes = mes
+        self.concepto = concepto
+        self.importe = importe
+        self.fechaPago = fechaPago
+    }
+}
+
+@Model
+final class GastoVariable {
+    var fecha: Date
+    var concepto: String
+    var categoria: String
+    var importe: Double
+
+    init(fecha: Date, concepto: String, categoria: String, importe: Double) {
+        self.fecha = fecha
+        self.concepto = concepto
+        self.categoria = categoria
+        self.importe = importe
+    }
+}
+
+// MARK: - Ahorro
+
+@Model
+final class CuentaAhorro {
+    var nombre: String
+    var orden: Int
+    @Relationship(deleteRule: .cascade, inverse: \MovimientoAhorro.cuenta)
+    var movimientos: [MovimientoAhorro] = []
+
+    init(nombre: String, orden: Int) {
+        self.nombre = nombre
+        self.orden = orden
+    }
+
+    var saldo: Double { movimientos.reduce(0) { $0 + $1.importe } }
+}
+
+@Model
+final class MovimientoAhorro {
+    var fecha: Date
+    var importe: Double          // + aportación, - retirada
+    var nota: String
+    var desdePrincipal: Bool     // si mueve dinero de/hacia la cuenta principal
+    var cuenta: CuentaAhorro?
+
+    init(fecha: Date, importe: Double, nota: String, desdePrincipal: Bool) {
+        self.fecha = fecha
+        self.importe = importe
+        self.nota = nota
+        self.desdePrincipal = desdePrincipal
+    }
+}
+
+// MARK: - Inversiones
+
+enum TipoActivo: String, CaseIterable, Identifiable {
+    case accion = "Acciones"
+    case etf = "ETF"
+    case cripto = "Cripto"
+
+    var id: String { rawValue }
+
+    var icono: String {
+        switch self {
+        case .accion: return "building.2.fill"
+        case .etf: return "square.stack.3d.up.fill"
+        case .cripto: return "bitcoinsign.circle.fill"
+        }
+    }
+}
+
+@Model
+final class Activo {
+    var nombre: String
+    var ticker: String
+    var tipo: String
+    var precioActual: Double
+    var precioActualizado: Date
+    @Relationship(deleteRule: .cascade, inverse: \Operacion.activo)
+    var operaciones: [Operacion] = []
+
+    init(nombre: String, ticker: String, tipo: TipoActivo, precioActual: Double) {
+        self.nombre = nombre
+        self.ticker = ticker
+        self.tipo = tipo.rawValue
+        self.precioActual = precioActual
+        self.precioActualizado = .now
+    }
+
+    var tipoEnum: TipoActivo { TipoActivo(rawValue: tipo) ?? .accion }
+
+    /// Cantidad y coste (método de coste medio)
+    var posicion: Posicion {
+        var cant = 0.0
+        var coste = 0.0
+        for op in operaciones.sorted(by: { $0.fecha < $1.fecha }) {
+            if op.esCompra {
+                cant += op.cantidad
+                coste += op.cantidad * op.precio + op.comision
+            } else if cant > 0 {
+                let prop = min(op.cantidad / cant, 1)
+                coste -= coste * prop
+                cant -= op.cantidad
+            } else {
+                cant -= op.cantidad
+            }
+        }
+        return Posicion(cantidad: max(cant, 0), coste: max(coste, 0))
+    }
+
+    var cantidad: Double { posicion.cantidad }
+    var invertido: Double { posicion.coste }
+    var costeMedio: Double { cantidad > 0 ? invertido / cantidad : 0 }
+    var valorActual: Double { cantidad * precioActual }
+    var ganancia: Double { valorActual - invertido }
+    var gananciaPct: Double { invertido > 0 ? ganancia / invertido : 0 }
+}
+
+struct Posicion {
+    let cantidad: Double
+    let coste: Double
+}
+
+@Model
+final class Operacion {
+    var fecha: Date
+    var esCompra: Bool
+    var cantidad: Double
+    var precio: Double
+    var comision: Double
+    var desdePrincipal: Bool
+    var activo: Activo?
+
+    init(fecha: Date, esCompra: Bool, cantidad: Double, precio: Double, comision: Double, desdePrincipal: Bool) {
+        self.fecha = fecha
+        self.esCompra = esCompra
+        self.cantidad = cantidad
+        self.precio = precio
+        self.comision = comision
+        self.desdePrincipal = desdePrincipal
+    }
+
+    var total: Double { cantidad * precio + (esCompra ? comision : -comision) }
+
+    /// Efecto en la cuenta principal
+    var efectoPrincipal: Double { esCompra ? -total : total }
+}
+
+// MARK: - Configuración
+
+@Model
+final class Config {
+    var saldoInicial: Double = 0
+
+    init() {}
+}
